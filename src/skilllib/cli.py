@@ -329,7 +329,14 @@ def _browse(args) -> int:
         print(f"No index at {index_path}. Run: python -m skilllib index")
         return 1
     destination = args.root / BROWSE_PATH
-    counts = write_browse_site(load_index(index_path), destination)
+    descriptions = {}
+    cards_path = args.root / CARDS_PATH
+    if cards_path.is_file():
+        descriptions = {
+            card["id"]: card.get("description") or ""
+            for card in load_routing_cards(cards_path)
+        }
+    counts = write_browse_site(load_index(index_path), destination, descriptions)
     print(f"Wrote {destination / 'index.html'}")
     print(f"Pages {counts['pages']} across {counts['domains']} domains")
     return 0

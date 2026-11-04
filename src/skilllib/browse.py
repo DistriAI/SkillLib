@@ -39,10 +39,15 @@ pre {{ white-space: pre-wrap; background: #f6f6f6; padding: 0.8rem; }}
 """
 
 
-def write_browse_site(index: dict, destination: Path) -> dict:
-    """Write the HTML tree and return counts of the pages created."""
+def write_browse_site(index: dict, destination: Path, descriptions: dict[str, str] | None = None) -> dict:
+    """Write the HTML tree and return counts of the pages created.
+
+    ``descriptions`` maps a routing-card id to the card description. Each skill
+    page includes that text when the card has one.
+    """
 
     destination.mkdir(parents=True, exist_ok=True)
+    descriptions = descriptions or {}
     domains = index.get("domains") or []
     domain_rows = []
     pages = 1
@@ -52,7 +57,7 @@ def write_browse_site(index: dict, destination: Path) -> dict:
         domain_dir.mkdir(parents=True, exist_ok=True)
         skill_count = sum(len(scenario.get("skills") or []) for scenario in domain.get("scenarios") or [])
         domain_rows.append((domain["name"], domain_slug, len(domain.get("scenarios") or []), skill_count))
-        pages += _write_domain(domain, domain_dir)
+        pages += _write_domain(domain, domain_dir, descriptions)
     _write(
         destination / "index.html",
         "Skill domains",
@@ -69,7 +74,7 @@ def write_browse_site(index: dict, destination: Path) -> dict:
     return {"pages": pages, "domains": len(domains)}
 
 
-def _write_domain(domain: dict, directory: Path) -> int:
+def _write_domain(domain: dict, directory: Path, descriptions: dict[str, str]) -> int:
     used: set[str] = set()
     rows = []
     pages = 1
@@ -79,7 +84,7 @@ def _write_domain(domain: dict, directory: Path) -> int:
         scenario_dir.mkdir(parents=True, exist_ok=True)
         skills = scenario.get("skills") or []
         rows.append((scenario["name"], slug, len(skills)))
-        pages += _write_scenario(domain["name"], directory.name, slug, scenario, scenario_dir)
+        pages += _write_scenario(domain["name"], directory.name, slug, scenario, scenario_dir, descriptions)
     _write(
         directory / "index.html",
         domain["name"],
@@ -97,7 +102,14 @@ def _write_domain(domain: dict, directory: Path) -> int:
     return pages
 
 
-def _write_scenario(domain_name: str, domain_slug: str, scenario_slug: str, scenario: dict, directory: Path) -> int:
+def _write_scenario(
+    domain_name: str,
+    domain_slug: str,
+    scenario_slug: str,
+    scenario: dict,
+    directory: Path,
+    descriptions: dict[str, str],
+) -> int:
     used: set[str] = set()
     rows = []
     pages = 1
@@ -108,7 +120,14 @@ def _write_scenario(domain_name: str, domain_slug: str, scenario_slug: str, scen
         repo_text = ", ".join(html.escape(item[0]) for item in repos) or "—"
         rows.append((skill["name"], filename, skill.get("kind") or "", repo_text))
         card_name = f"{domain_slug}--{scenario_slug}--{slug}.html"
-        _write_skill(domain_name, scenario["name"], skill, directory / filename, card_href=f"../../cards/{card_name}")
+        _write_skill(
+            domain_name,
+            scenario["name"],
+            skill,
+            directory / filename,
+            card_href=f"../../cards/{card_name}",
+            description=descriptions.get(_skill_card_id(skill)) or "",
+        )
         pages += 1
     _write(
         directory / "index.html",
@@ -126,7 +145,21 @@ def _write_scenario(domain_name: str, domain_slug: str, scenario_slug: str, scen
     return pages
 
 
-def _write_skill(domain_name: str, scenario_name: str, skill: dict, path: Path, card_href: str = "") -> None:
+def _skill_card_id(skill: dict) -> str:
+    leader = skill.get("leader") or {}
+    if skill.get("kind") == "combined":
+        return leader.get("skill_id") or f"combined::{skill.get('name') or 'unnamed'}"
+    return leader.get("occurrence_id") or f"skill::{skill.get('name') or 'unnamed'}"
+
+
+def _write_skill(
+    domain_name: str,
+    scenario_name: str,
+    skill: dict,
+    path: Path,
+    card_href: str = "",
+    description: str = "",
+) -> None:
     leader = skill.get("leader") or {}
     lines = [
         _crumbs(
@@ -142,8 +175,12 @@ def _write_skill(domain_name: str, scenario_name: str, skill: dict, path: Path, 
     if card_href:
         lines.append(f'<p class="meta"><a href="{html.escape(card_href)}">Skill card</a></p>')
     lines.append(f"<p class=\"meta\">{html.escape(skill.get('kind') or '')}</p>")
-    if skill.get("rationale"):
-        lines.append(f"<p>{html.escape(skill['rationale'])}</p>")
+    description = description.strip()
+    if description:
+        lines.append(f"<p>{html.escape(description)}</p>")
+    rationale = (skill.get("rationale") or "").strip()
+    if rationale and rationale != description:
+        lines.append(f"<p>{html.escape(rationale)}</p>")
     lines.append("<h2>Repositories</h2>")
     lines.append(_repo_table(_repositories(skill)))
     variants = skill.get("variants") or []
@@ -239,11 +276,7 @@ def shelf_locations(index: dict) -> dict[str, dict]:
             skill_used: set[str] = set()
             for skill in scenario.get("skills") or []:
                 skill_slug = _unique_slug(skill.get("name") or "", skill_used)
-                leader = skill.get("leader") or {}
-                if skill.get("kind") == "combined":
-                    card_id = leader.get("skill_id") or f"combined::{skill.get('name') or 'unnamed'}"
-                else:
-                    card_id = leader.get("occurrence_id") or f"skill::{skill.get('name') or 'unnamed'}"
+                card_id = _skill_card_id(skill)
                 card_file = f"{domain_slug}--{scenario_slug}--{skill_slug}.html"
                 found[card_id] = {
                     "name": skill.get("name") or "",
