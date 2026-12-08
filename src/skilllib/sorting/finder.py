@@ -11,6 +11,8 @@ before the final order. The loader
 returns skill text that is actually on disk. A missing file is read from
 ``cache/repos/`` or downloaded into ``cache/skills/``. When those bytes cannot
 be obtained, the result names the repository instead of returning an empty body.
+When the checkout contains the skill directory, the result also names that
+directory and the files in it.
 A named bundled file counts when it is beside the skill or elsewhere in that
 repository. A combined card still returns the peers that are present, and the
 gap names only the repositories that are missing.
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from pathlib import Path
 
@@ -266,6 +269,7 @@ class Finder:
             gap,
             missing_body=False,
             scripts_checked_out=prepared,
+            packages=_packages(root, card) if prepared else [],
         )
 
 
@@ -319,7 +323,15 @@ def _checkout_has_bundled_files(root: Path, card: dict) -> bool:
     return True
 
 
-def _load_result(card: dict, text: str, gap: str, *, missing_body: bool, scripts_checked_out: bool | None = None) -> dict:
+def _load_result(
+    card: dict,
+    text: str,
+    gap: str,
+    *,
+    missing_body: bool,
+    scripts_checked_out: bool | None = None,
+    packages: list[dict] | None = None,
+) -> dict:
     if scripts_checked_out is None:
         checked_out = bool((card.get("body") or {}).get("scripts_checked_out"))
     else:
@@ -331,11 +343,115 @@ def _load_result(card: dict, text: str, gap: str, *, missing_body: bool, scripts
         "scripts_checked_out": checked_out and not missing_body,
         "scripts_available": checked_out and not missing_body,
     }
+    if packages:
+        result["packages"] = packages
+        if len(packages) == 1:
+            result["directory"] = packages[0]["directory"]
+            result["files"] = packages[0]["files"]
     if gap:
         result["gap"] = gap
     if missing_body:
         result["missing_body"] = True
     return result
+
+
+def _packages(root: Path, card: dict) -> list[dict]:
+    """Skill directories that are already in a checkout."""
+    sources = [source for source in card.get("sources") or [] if _source_location(source) != ("", "")]
+    if not sources:
+        provenance = card.get("provenance") or {}
+        if provenance.get("repository") and provenance.get("path"):
+            sources = [provenance]
+    bundled = ((card.get("applicability") or {}).get("bundled_files")) or []
+    seen: set[str] = set()
+    packages = []
+    for source in sources:
+        repository, path = _source_location(source)
+        if not repository or not path:
+            continue
+        for directory in _skill_directories(root, repository, path):
+            try:
+                key = str(directory.resolve())
+            except OSError:
+                continue
+            if key in seen:
+                continue
+            seen.add(key)
+            files = _directory_files(directory)
+            files.extend(_bundle_outside(root, repository, path, directory, bundled))
+            packages.append({
+                "repository": repository,
+                "directory": str(directory),
+                "files": sorted(set(files)),
+            })
+    return packages
+
+
+def _skill_directories(root: Path, repository: str, skill_path: str) -> list[Path]:
+    directories = []
+    local = (root / "cache" / "repos" / repository / skill_path).parent
+    if local.is_dir():
+        directories.append(local)
+    extra = configured_repo_dir(root, repository)
+    if extra is not None:
+        other = (extra / skill_path).parent
+        if other.is_dir() and all(not _same_dir(other, item) for item in directories):
+            directories.append(other)
+    return directories
+
+
+def _same_dir(left: Path, right: Path) -> bool:
+    try:
+        return left.resolve() == right.resolve()
+    except OSError:
+        return False
+
+
+def _directory_files(directory: Path) -> list[str]:
+    files = []
+    for dirpath, dirnames, filenames in os.walk(directory, followlinks=False):
+        current = Path(dirpath)
+        dirnames[:] = [
+            name for name in dirnames
+            if not name.startswith(".") and not (current / name).is_symlink()
+        ]
+        for name in filenames:
+            if name.startswith("."):
+                continue
+            path = current / name
+            if path.is_symlink():
+                continue
+            files.append(path.relative_to(directory).as_posix())
+    return files
+
+
+def _bundle_outside(
+    root: Path,
+    repository: str,
+    skill_path: str,
+    directory: Path,
+    bundled: list[str],
+) -> list[str]:
+    """Bundled files that live in the repository but not inside the skill directory."""
+    if not bundled:
+        return []
+    index = CheckoutIndex(root)
+    try:
+        base = directory.resolve()
+    except OSError:
+        return []
+    found = []
+    for named in bundled:
+        located = index.locate(repository, skill_path, named)
+        if located is None:
+            continue
+        try:
+            relative = Path(os.path.relpath(located.resolve(), base)).as_posix()
+        except (OSError, ValueError):
+            continue
+        if relative.startswith(".."):
+            found.append(relative)
+    return found
 
 
 def _source_location(source: dict) -> tuple[str, str]:
@@ -587,19 +703,35 @@ def _load_term_cache(root: Path) -> dict | None:
 
 
 def _write_term_cache(root: Path, entries: dict[str, tuple]) -> None:
+    """Refresh term counts on disk. Search already holds these counts in memory.
+
+    The benchmark jail mounts the repository read-only, including ``.cache``.
+    A failed refresh must not fail the query.
+    """
     cards = root / CARDS_PATH
     if not cards.is_file():
         return
     stamp = cards.stat()
     path = root / _TERMS_CACHE
-    path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".jsonl.tmp")
-    header = {"version": 1, "mtime_ns": stamp.st_mtime_ns, "size": stamp.st_size}
-    lines = [json.dumps(header, separators=(",", ":"))]
-    for card_id, (mtime_ns, size, body_len, counts) in entries.items():
-        lines.append(json.dumps([card_id, mtime_ns, size, body_len, list(counts.items())], separators=(",", ":")))
-    temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        header = {"version": 1, "mtime_ns": stamp.st_mtime_ns, "size": stamp.st_size}
+        lines = [json.dumps(header, separators=(",", ":"))]
+        for card_id, (mtime_ns, size, body_len, counts) in entries.items():
+            lines.append(
+                json.dumps(
+                    [card_id, mtime_ns, size, body_len, list(counts.items())],
+                    separators=(",", ":"),
+                )
+            )
+        temporary.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        temporary.replace(path)
+    except OSError:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            return
 
 
 def _body_path(root: Path, card: dict, cache_dir: Path | None) -> Path | None:

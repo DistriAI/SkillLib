@@ -7,7 +7,15 @@ import json
 from pathlib import Path
 
 from skilllib.agent import find_skills, load_skill, render_prompt
-from skilllib.browse import BROWSE_PATH, default_index_path, load_index, shelf_locations, write_browse_site, write_card_pages
+from skilllib.browse import (
+    BROWSE_PATH,
+    default_index_path,
+    load_index,
+    load_package_decisions,
+    shelf_locations,
+    write_browse_site,
+    write_card_pages,
+)
 from skilllib.catalog import CATALOG_PATH
 from skilllib.index import ModelUnavailable, STATE_PATH, update_index
 from skilllib.publish import prepare_dataset, upload_dataset
@@ -156,6 +164,14 @@ def main(argv: list[str] | None = None) -> int:
     index.add_argument("--max-clusters", type=int, default=None, help="cap how many overlapping skills the model reads")
     index.add_argument("--stage", choices=("judge", "all"), default="all", help="judge stops after model decisions; all also places skills and writes the index")
 
+    validate = sub.add_parser("validate", help="decide overlap clusters from cached packages, then the judge model")
+    validate.add_argument("--root", type=Path, default=Path.cwd())
+    validate.add_argument("--base-url", default="http://10.50.0.54:8090/v1")
+    validate.add_argument("--model", default="Qwen/Qwen3.8-27B")
+    validate.add_argument("--workers", type=int, default=4)
+    validate.add_argument("--max-clusters", type=int, default=None)
+    validate.add_argument("--skip-llm", action="store_true", help="write only the deterministic package decisions")
+
     args = parser.parse_args(argv)
     if args.command == "search":
         catalog = search_repositories(
@@ -204,6 +220,8 @@ def main(argv: list[str] | None = None) -> int:
         return _load(args)
     if args.command == "index":
         return _index(args)
+    if args.command == "validate":
+        return _validate(args)
     path = visit_repository(args.repository, args.root, protocol=args.protocol)
     print(path)
     return 0
@@ -329,16 +347,22 @@ def _browse(args) -> int:
         print(f"No index at {index_path}. Run: python -m skilllib index")
         return 1
     destination = args.root / BROWSE_PATH
+    index = load_index(index_path)
     descriptions = {}
+    cards = []
     cards_path = args.root / CARDS_PATH
     if cards_path.is_file():
-        descriptions = {
-            card["id"]: card.get("description") or ""
-            for card in load_routing_cards(cards_path)
-        }
-    counts = write_browse_site(load_index(index_path), destination, descriptions)
+        cards = load_routing_cards(cards_path)
+        descriptions = {card["id"]: card.get("description") or "" for card in cards}
+    decisions_path = args.root / "catalog" / "validated_decisions.jsonl"
+    decisions = load_package_decisions(decisions_path) if decisions_path.is_file() else {}
+    counts = write_browse_site(index, destination, descriptions, decisions)
+    if cards:
+        write_card_pages(cards, shelf_locations(index), args.root, decisions)
     print(f"Wrote {destination / 'index.html'}")
     print(f"Pages {counts['pages']} across {counts['domains']} domains")
+    if decisions:
+        print(f"Package decisions {len(decisions)} from {decisions_path}")
     return 0
 
 
@@ -681,6 +705,25 @@ def _index(args) -> int:
             f"{retrieval.get('raw', 0)} raw files, "
             f"{retrieval.get('missing', 0)} missing"
         )
+    return 0
+
+
+def _validate(args) -> int:
+    from skilllib.sorting.config import JudgeConfig
+    from skilllib.sorting.validated_build import build_validated
+
+    config = None
+    if not args.skip_llm:
+        config = JudgeConfig(base_url=args.base_url, model=args.model, timeout_seconds=180, concurrency=args.workers)
+        client = LLMClient(config)
+        try:
+            client.complete([{"role": "user", "content": 'Return {"ok": true}'}], max_tokens=32)
+        except LLMError as error:
+            print(f"Judge model is not usable at {config.base_url}: {error}")
+            return 1
+        print(f"Judge model {config.model} at {config.base_url}")
+    counts = build_validated(args.root, config, workers=args.workers, max_clusters=args.max_clusters, progress=print)
+    print(" ".join(f"{name}={count}" for name, count in counts.items()))
     return 0
 
 

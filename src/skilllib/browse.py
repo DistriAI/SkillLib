@@ -39,15 +39,43 @@ pre {{ white-space: pre-wrap; background: #f6f6f6; padding: 0.8rem; }}
 """
 
 
-def write_browse_site(index: dict, destination: Path, descriptions: dict[str, str] | None = None) -> dict:
+def load_package_decisions(path: Path) -> dict[str, dict]:
+    """Map a normalized skill name to its package-pass record.
+
+    The served catalog is still the skill index. These records say what the
+    package check decided for an overlapping name.
+    """
+
+    found: dict[str, dict] = {}
+    if not path.is_file():
+        return found
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        item = json.loads(line)
+        name = item.get("name")
+        if name:
+            found[str(name)] = item
+    return found
+
+
+def write_browse_site(
+    index: dict,
+    destination: Path,
+    descriptions: dict[str, str] | None = None,
+    decisions: dict[str, dict] | None = None,
+) -> dict:
     """Write the HTML tree and return counts of the pages created.
 
     ``descriptions`` maps a routing-card id to the card description. Each skill
-    page includes that text when the card has one.
+    page includes that text when the card has one. ``decisions`` maps a skill
+    name to a package-pass record. A skill page shows that record beside the
+    leading skill search still offers.
     """
 
     destination.mkdir(parents=True, exist_ok=True)
     descriptions = descriptions or {}
+    decisions = decisions or {}
     domains = index.get("domains") or []
     domain_rows = []
     pages = 1
@@ -57,12 +85,18 @@ def write_browse_site(index: dict, destination: Path, descriptions: dict[str, st
         domain_dir.mkdir(parents=True, exist_ok=True)
         skill_count = sum(len(scenario.get("skills") or []) for scenario in domain.get("scenarios") or [])
         domain_rows.append((domain["name"], domain_slug, len(domain.get("scenarios") or []), skill_count))
-        pages += _write_domain(domain, domain_dir, descriptions)
+        pages += _write_domain(domain, domain_dir, descriptions, decisions)
+    pages += _write_packages(destination, decisions)
     _write(
         destination / "index.html",
         "Skill domains",
         _crumbs([], 0)
         + "<h1>Skill domains</h1>"
+        + (
+            '<p><a href="packages/index.html">Package decisions</a> record the '
+            "file check for overlapping names. Search still offers the leading skill on each page below.</p>"
+            if decisions else ""
+        )
         + _table(
             ["Domain", "Scenarios", "Skills"],
             [
@@ -74,7 +108,12 @@ def write_browse_site(index: dict, destination: Path, descriptions: dict[str, st
     return {"pages": pages, "domains": len(domains)}
 
 
-def _write_domain(domain: dict, directory: Path, descriptions: dict[str, str]) -> int:
+def _write_domain(
+    domain: dict,
+    directory: Path,
+    descriptions: dict[str, str],
+    decisions: dict[str, dict],
+) -> int:
     used: set[str] = set()
     rows = []
     pages = 1
@@ -84,7 +123,9 @@ def _write_domain(domain: dict, directory: Path, descriptions: dict[str, str]) -
         scenario_dir.mkdir(parents=True, exist_ok=True)
         skills = scenario.get("skills") or []
         rows.append((scenario["name"], slug, len(skills)))
-        pages += _write_scenario(domain["name"], directory.name, slug, scenario, scenario_dir, descriptions)
+        pages += _write_scenario(
+            domain["name"], directory.name, slug, scenario, scenario_dir, descriptions, decisions,
+        )
     _write(
         directory / "index.html",
         domain["name"],
@@ -109,6 +150,7 @@ def _write_scenario(
     scenario: dict,
     directory: Path,
     descriptions: dict[str, str],
+    decisions: dict[str, dict],
 ) -> int:
     used: set[str] = set()
     rows = []
@@ -118,7 +160,8 @@ def _write_scenario(
         filename = f"{slug}.html"
         repos = _repositories(skill)
         repo_text = ", ".join(html.escape(item[0]) for item in repos) or "—"
-        rows.append((skill["name"], filename, skill.get("kind") or "", repo_text))
+        package = _package_label(decisions.get(skill["name"]))
+        rows.append((skill["name"], filename, skill.get("kind") or "", package, repo_text))
         card_name = f"{domain_slug}--{scenario_slug}--{slug}.html"
         _write_skill(
             domain_name,
@@ -127,6 +170,7 @@ def _write_scenario(
             directory / filename,
             card_href=f"../../cards/{card_name}",
             description=descriptions.get(_skill_card_id(skill)) or "",
+            decision=decisions.get(skill["name"]),
         )
         pages += 1
     _write(
@@ -135,10 +179,15 @@ def _write_scenario(
         _crumbs([(domain_name, "../index.html"), (scenario["name"], None)], 2)
         + f"<h1>{html.escape(scenario['name'])}</h1>"
         + _table(
-            ["Skill", "Kind", "Repository"],
+            ["Skill", "Kind", "Package", "Repository"],
             [
-                [f'<a href="{html.escape(filename)}">{html.escape(name)}</a>', html.escape(kind), repos]
-                for name, filename, kind, repos in rows
+                [
+                    f'<a href="{html.escape(filename)}">{html.escape(name)}</a>',
+                    html.escape(kind),
+                    html.escape(package),
+                    repos,
+                ]
+                for name, filename, kind, package, repos in rows
             ],
         ),
     )
@@ -159,6 +208,7 @@ def _write_skill(
     path: Path,
     card_href: str = "",
     description: str = "",
+    decision: dict | None = None,
 ) -> None:
     leader = skill.get("leader") or {}
     lines = [
@@ -175,6 +225,7 @@ def _write_skill(
     if card_href:
         lines.append(f'<p class="meta"><a href="{html.escape(card_href)}">Skill card</a></p>')
     lines.append(f"<p class=\"meta\">{html.escape(skill.get('kind') or '')}</p>")
+    lines.append(_package_block(decision))
     description = description.strip()
     if description:
         lines.append(f"<p>{html.escape(description)}</p>")
@@ -197,6 +248,72 @@ def _write_skill(
         lines.append("<h2>Combined skill</h2>")
         lines.append(f"<pre>{html.escape(instruction[:12000])}</pre>")
     _write(path, skill["name"], "".join(lines))
+
+
+def _package_label(decision: dict | None) -> str:
+    if not decision:
+        return "—"
+    return str(decision.get("relation") or "—")
+
+
+def _package_block(decision: dict | None) -> str:
+    """The package-pass record. Search still offers the leading skill above it."""
+
+    if not decision:
+        return ""
+    relation = html.escape(str(decision.get("relation") or ""))
+    file_relation = html.escape(str(decision.get("file_relation") or ""))
+    rationale = html.escape(str(decision.get("rationale") or "").strip())
+    lines = [
+        "<h2>Package decision</h2>",
+        f'<p class="meta">{relation} · {file_relation}</p>',
+    ]
+    if rationale:
+        lines.append(f"<p>{rationale}</p>")
+    lines.append(
+        '<p class="meta">Search still offers the leading skill above. '
+        "This record does not replace that skill.</p>"
+    )
+    return "".join(lines)
+
+
+def _write_packages(destination: Path, decisions: dict[str, dict]) -> int:
+    """One page of counts from the package-pass log. Zero pages when there is no log."""
+
+    if not decisions:
+        return 0
+    by_relation: dict[str, int] = {}
+    by_file: dict[str, int] = {}
+    text_only = 0
+    for item in decisions.values():
+        relation = str(item.get("relation") or "unresolved")
+        file_relation = str(item.get("file_relation") or "")
+        by_relation[relation] = by_relation.get(relation, 0) + 1
+        by_file[file_relation] = by_file.get(file_relation, 0) + 1
+        if file_relation == "text_only":
+            text_only += 1
+    relation_rows = [
+        [html.escape(name), str(by_relation[name])]
+        for name in sorted(by_relation)
+    ]
+    file_rows = [
+        [html.escape(name), str(by_file[name])]
+        for name in sorted(by_file)
+    ]
+    body = (
+        _crumbs([], 1)
+        + "<h1>Package decisions</h1>"
+        + f"<p>{len(decisions)} overlapping names were checked against the cached package, not only the skill text. "
+        + f"{text_only} of them had no package files.</p>"
+        + "<p>Search still offers the leading skill in the domain shelf. "
+        + "These records are not that shelf.</p>"
+        + "<h2>Relation</h2>"
+        + _table(["Relation", "Clusters"], relation_rows)
+        + "<h2>File check</h2>"
+        + _table(["File relation", "Clusters"], file_rows)
+    )
+    _write(destination / "packages" / "index.html", "Package decisions", body)
+    return 1
 
 
 def _repositories(skill: dict) -> list[tuple[str, str, str]]:
@@ -293,11 +410,17 @@ def shelf_locations(index: dict) -> dict[str, dict]:
     return found
 
 
-def write_card_pages(cards: list[dict], locations: dict[str, dict], root: Path) -> Path:
+def write_card_pages(
+    cards: list[dict],
+    locations: dict[str, dict],
+    root: Path,
+    decisions: dict[str, dict] | None = None,
+) -> Path:
     """Write one skill-card page for each leading skill, linked to its skill page."""
 
     destination = root / BROWSE_PATH / "cards"
     destination.mkdir(parents=True, exist_ok=True)
+    decisions = decisions or {}
     for card in cards:
         place = locations.get(card.get("id") or "")
         if place is None:
@@ -310,6 +433,7 @@ def write_card_pages(cards: list[dict], locations: dict[str, dict], root: Path) 
             f'{html.escape(card.get("name") or "")}</p>',
             f'<h1>{html.escape(card.get("name") or "")}</h1>',
             f'<p class="meta">{html.escape(card.get("kind") or "")}</p>',
+            _package_block(decisions.get(card.get("name") or "")),
         ]
         description = (card.get("description") or "").strip()
         if description:

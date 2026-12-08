@@ -18,6 +18,7 @@ from pathlib import Path
 
 from skilllib.sorting.cards import CARDS_PATH, load_routing_cards
 from skilllib.sorting.finder import Finder, default_families_path, load_families
+from skilllib.sorting.served import DECISIONS_PATH, cards_for_search
 from skilllib.sorting.promptpack import LOAD_CAP, PromptCalls, render_prompt
 from skilllib.visit import visit_repository
 
@@ -90,7 +91,8 @@ def tool_specs() -> list[dict]:
                 f"returned from {FIND}. A missing file is read from a local checkout or "
                 "downloaded. success is true only when text is non-empty. When the file "
                 f"cannot be obtained, gap is owner/name and names the repository to pass to {VISIT}. "
-                "When bundled scripts are not checked out, text is empty and gap names that repository."
+                "When bundled scripts are not checked out, text is empty and gap names that repository. "
+                "When the checkout contains the skill, directory is that path and files lists the package."
             ),
             "parameters": {
                 "type": "object",
@@ -141,7 +143,7 @@ def resident_prompt(root: Path | None = None, working_set: list[str] | None = No
             include_working_set=True,
         )
         if root is not None:
-            loaded = load_routing_cards(Path(root) / CARDS_PATH)
+            loaded = cards_for_search(load_routing_cards(Path(root) / CARDS_PATH), Path(root))
             cards = {card["id"]: card for card in loaded}
     return render_prompt(cards, working_set, calls=calls)
 
@@ -193,13 +195,19 @@ def _file_sig(path: Path) -> tuple[int, int]:
 
 def _finder(root: Path) -> Finder:
     cards_path = root / CARDS_PATH
+    decisions_path = root / DECISIONS_PATH
     families_path = default_families_path(root)
-    key = (str(root.resolve()), _file_sig(cards_path), _file_sig(families_path))
+    key = (
+        str(root.resolve()),
+        _file_sig(cards_path),
+        _file_sig(families_path),
+        _file_sig(decisions_path),
+    )
     with _finder_lock:
         cached = _finder_cache.get(key)
         if cached is not None:
             return cached
-    finder = Finder(load_routing_cards(cards_path), load_families(families_path))
+    finder = Finder(cards_for_search(load_routing_cards(cards_path), root), load_families(families_path))
     with _finder_lock:
         _finder_cache[key] = finder
     return finder

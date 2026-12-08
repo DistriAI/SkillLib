@@ -98,6 +98,34 @@ class IntegrateTests(unittest.TestCase):
         self.assertIn(LOAD, text)
         self.assertIn(str(LOAD_CAP), text)
 
+    def test_find_refreshes_a_writable_term_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _library(root)
+            found = call_tool(FIND, {"task": "Run GSEA on a ranked gene list"}, root=root)
+            self.assertTrue(found["success"])
+            stored = (root / ".cache" / "finder_terms.jsonl").read_text(encoding="utf-8")
+            self.assertIn("demo::gsea", stored)
+            self.assertFalse((root / ".cache" / "finder_terms.jsonl.tmp").exists())
+
+    def test_find_succeeds_when_the_term_cache_is_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _library(root)
+            cache = root / ".cache"
+            cache.mkdir()
+            sentinel = cache / "finder_terms.jsonl"
+            sentinel.write_text("sentinel\n", encoding="utf-8")
+            cache.chmod(0o555)
+            try:
+                found = call_tool(FIND, {"task": "Run GSEA on a ranked gene list"}, root=root)
+                self.assertTrue(found["success"], found)
+                self.assertEqual(found["cards"][0]["id"], "demo::gsea")
+                self.assertEqual(sentinel.read_text(encoding="utf-8"), "sentinel\n")
+                self.assertFalse((cache / "finder_terms.jsonl.tmp").exists())
+            finally:
+                cache.chmod(0o755)
+
     def test_call_tool_find_and_load(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

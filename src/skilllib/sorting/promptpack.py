@@ -87,7 +87,7 @@ def render_prompt(
             [
                 "",
                 f"{calls.find}(task, constraints) returns a few cards. Each card has name, description, positive_scope, negative_scope, inputs, outputs, preconditions, kind, family, and conflict_note.",
-                f"{calls.load}(id) returns the skill text. scripts_checked_out is false when the repository checkout does not contain the bundled scripts.",
+                f"{calls.load}(id) returns the skill text. When the checkout contains the skill, directory is that path and files lists the package. scripts_checked_out is false when the repository checkout does not contain the bundled scripts.",
             ]
         )
     if calls.include_working_set:

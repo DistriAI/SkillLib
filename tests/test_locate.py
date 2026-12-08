@@ -231,6 +231,8 @@ class FinderTests(unittest.TestCase):
         self.assertIn("procedure", loaded["text"])
         self.assertNotIn("gap", loaded)
         self.assertTrue(loaded["scripts_checked_out"])
+        self.assertEqual(loaded["directory"], str(skill))
+        self.assertEqual(loaded["files"], ["SKILL.md", "run.sh"])
 
     def test_load_reports_missing_scripts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -331,6 +333,7 @@ For the generic templates, use the `report-writing` skill. Before deciding to re
             loaded = Finder([target]).load(root, "acme::gsea")
             self.assertEqual(loaded["text"], "")
             self.assertIn("not checked out", loaded["gap"])
+            self.assertNotIn("directory", loaded)
             self.assertGreater(summary["links"]["gaps"], 0)
 
     def test_a_named_file_elsewhere_in_the_repository_is_checked_out(self) -> None:
@@ -354,6 +357,12 @@ For the generic templates, use the `report-writing` skill. Before deciding to re
             self.assertIn("algorithm.md", loaded["text"])
             self.assertNotIn("gap", loaded)
             self.assertTrue(loaded["scripts_checked_out"])
+            self.assertEqual(
+                loaded["directory"],
+                str(root / "cache/repos/acme/skills/skills/gsea"),
+            )
+            self.assertIn("SKILL.md", loaded["files"])
+            self.assertIn("../../shared/references/algorithm.md", loaded["files"])
 
     def test_load_returns_the_peer_that_is_present(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

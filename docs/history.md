@@ -113,3 +113,13 @@ Done. `catalog/skill_prompt.txt`, using `catalog/working_set.example.json` (`gse
 - Full checkout stays `python -m skilllib visit owner/name`, used for a skill the agent actually selected.
 
 Done. Of the 2,383 cards with a cached skill file, 87 record `requires`, 235 record `alternative`, and 112 record `follows`. 634 name bundled files. 1 of those repositories is checked out. The other 633 cards carry a gap that names `visit` instead of pretending the procedure can run. Report: `catalog/link_report.json`.
+
+### 14. Package identity — recorded, not served
+
+- Hash `scripts/`, `references/`, `assets/`, and every such path named in `SKILL.md` for each name-overlap cluster. Ignore licenses, dotfiles, and `.meta.json`.
+- Refuse a single served copy when the same relative path has two hashes. Keep both when a checkout or a named file is missing.
+- When the files agree and the skill texts match, name the larger existing copy. Do not write a new directory.
+- Leave the text judge to clusters whose files are disjoint or whose texts differ, and to clusters with no package files.
+- Write one record per cluster. Do not replace `catalog/routing_cards.jsonl` or the HTML shelf.
+
+Done. `catalog/validated_decisions.jsonl`, finished `2026-11-30T21:22:09+00:00`, 2,345 clusters. 1,579 had no package files: 1,139 equivalent, 357 complementary, 83 unresolved. The file rule decided 440: 270 byte conflicts, 158 missing checkouts or named files, and 12 equivalent packages. The other 326 clusters had package files and still took their label from the skill text. Status: `catalog/validated_status.json`. `python -m skilllib find` still reads the routing cards.

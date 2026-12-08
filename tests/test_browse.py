@@ -55,17 +55,34 @@ class BrowseTests(unittest.TestCase):
                 index,
                 destination,
                 {"acme/skills::skills/notes/SKILL.md": "Write a short note."},
+                {
+                    "pdf": {
+                        "name": "pdf",
+                        "relation": "incompatible",
+                        "file_relation": "byte_conflict",
+                        "rationale": "The same relative path has two different files.",
+                    }
+                },
             )
             root = (destination / "index.html").read_text(encoding="utf-8")
             skill = (destination / "documents" / "pdf" / "pdf.html").read_text(encoding="utf-8")
             separate = (destination / "documents" / "pdf" / "notes.html").read_text(encoding="utf-8")
+            scenario = (destination / "documents" / "pdf" / "index.html").read_text(encoding="utf-8")
+            packages = (destination / "packages" / "index.html").read_text(encoding="utf-8")
         self.assertEqual(counts["domains"], 1)
         self.assertIn("documents/index.html", root)
+        self.assertIn("packages/index.html", root)
         self.assertIn("https://github.com/anthropics/skills", skill)
         self.assertIn("https://github.com/openai/skills", skill)
         self.assertIn('href="../../index.html"', skill)
+        self.assertIn("byte_conflict", skill)
+        self.assertIn("Search still offers the leading skill above.", skill)
+        self.assertNotIn("Package decision", separate)
+        self.assertIn("incompatible", scenario)
         self.assertIn("Write a short note.", separate)
         self.assertIn("This skill name occurs once, so it stays a separate skill.", separate)
+        self.assertIn("byte_conflict", packages)
+        self.assertIn("Search still offers the leading skill", packages)
 
 
 if __name__ == "__main__":

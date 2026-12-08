@@ -179,19 +179,34 @@ class CheckoutIndex:
         self._files: dict[str, set[str]] = {}
 
     def has(self, repository: str, skill_path: str, named: str) -> bool:
+        return self.locate(repository, skill_path, named) is not None
+
+    def locate(self, repository: str, skill_path: str, named: str) -> Path | None:
+        """Return the checked-out file a skill names, beside the skill or elsewhere in the repository."""
         repos = self._repo_dirs(repository)
         if not repos:
-            return False
+            return None
         relative = named[2:] if named.startswith("./") else named
         relative = relative.lstrip("/")
         if not relative:
-            return False
+            return None
         for repo in repos:
             skill_dir = (repo / skill_path).parent
-            if (skill_dir / relative).is_file() or (repo / relative).is_file():
-                return True
+            beside = skill_dir / relative
+            if beside.is_file():
+                return beside
+            at_root = repo / relative
+            if at_root.is_file():
+                return at_root
         suffix = "/" + relative
-        return any(item == relative or item.endswith(suffix) for item in self._listing(repository, repos))
+        for item in self._listing(repository, repos):
+            if item != relative and not item.endswith(suffix):
+                continue
+            for repo in repos:
+                candidate = repo / item
+                if candidate.is_file():
+                    return candidate
+        return None
 
     def directory_has_extra(self, repository: str, skill_path: str) -> bool:
         for repo in self._repo_dirs(repository):

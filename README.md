@@ -40,6 +40,16 @@ Copies that share a name are judged together, and the library offers one leading
 
 A **separate** skill is the only copy of that name. An **authentic** skill is the copy to follow when several copies agree. A **combined** skill is what remains when the copies disagree: the conflict note says how to proceed, and each peer keeps its repository and path.
 
+Search still offers those leading skills. A later pass, finished on 30 November 2026, read the cached packages for the 2,345 name-overlap clusters and wrote `catalog/validated_decisions.jsonl`. It does not replace the routing cards. The same record is on each overlapping skill page and on the [package decisions](docs/library/packages/index.html) page.
+
+| Clusters | What the package pass did |
+|---:|---|
+| 1,579 | No `scripts/`, `references/`, `assets/`, or named file. Decided from the skill text: 1,139 kept one copy, 357 received a combined instruction, 83 stayed unresolved. |
+| 270 | The same relative path had two different files. Both copies kept. No combined instruction. |
+| 158 | A checkout or a named file was missing. Both copies kept. |
+| 12 | The package files agreed and the skill texts matched. The larger existing copy is the one to serve. No new directory was written. |
+| 326 | Package files were present, but the texts differed or the added files did not nest. The label still came from the skill text. |
+
 On a hand-labeled set of 40 tasks, the finder returned the expected skill for 36.
 
 ## Install
@@ -174,6 +184,7 @@ The first command fills `cache/` from the Hugging Face dataset. The others run f
 | `visit owner/name` | Clone one repository into `cache/repos/`. `--protocol ssh` uses an SSH key. |
 | `list` | Print the saved catalog. |
 | `browse` | Write the HTML shelf under `docs/library/`. |
+| `validate` | Read cached packages for name-overlap clusters and append `catalog/validated_decisions.jsonl`. Does not replace the routing cards. |
 | `add owner/name` | Inspect one repository and merge it into the catalog. |
 | `search` | Find skill repositories on GitHub. `--merge` keeps the ones already stored. |
 | `update` | Index skills added or edited since the last update. |
