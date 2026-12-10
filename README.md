@@ -38,7 +38,9 @@ The catalog is the public skill-content repositories with more than 1,000 GitHub
 
 Copies that share a name are judged together, and the library offers one leading skill.
 
-A **separate** skill is the only copy of that name. An **authentic** skill is the copy to follow when several copies agree. A **combined** skill is what remains when the copies disagree: the conflict note says how to proceed, and each peer keeps its repository and path.
+A **separate** skill is the only copy of that name. It is not an overlap. An **authentic** skill is the copy the October catalog chose when several copies share a name. A **combined** skill is a synthesized instruction from that same catalog. Search offers these three kinds. They are not the package relations.
+
+The package relation is the overlap category: **equivalent**, **complementary**, **incompatible**, or **unresolved**. Authentic is not equivalent, and combined is not complementary. The file check, such as a byte conflict, is the evidence for a relation. It is not another category.
 
 Search still offers those leading skills. A later pass, finished on 30 November 2026, read the cached packages for the 2,345 name-overlap clusters and wrote `catalog/validated_decisions.jsonl`. It does not replace the routing cards. The same record is on each overlapping skill page and on the [package decisions](docs/library/packages/index.html) page.
 

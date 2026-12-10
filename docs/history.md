@@ -123,3 +123,5 @@ Done. Of the 2,383 cards with a cached skill file, 87 record `requires`, 235 rec
 - Write one record per cluster. Do not replace `catalog/routing_cards.jsonl` or the HTML shelf.
 
 Done. `catalog/validated_decisions.jsonl`, finished `2026-11-30T21:22:09+00:00`, 2,345 clusters. 1,579 had no package files: 1,139 equivalent, 357 complementary, 83 unresolved. The file rule decided 440: 270 byte conflicts, 158 missing checkouts or named files, and 12 equivalent packages. The other 326 clusters had package files and still took their label from the skill text. Status: `catalog/validated_status.json`. `python -m skilllib find` still reads the routing cards.
+
+The overlap category in that log is the package relation: equivalent, complementary, incompatible, or unresolved. `separate` remains the served kind for a name that occurs once. `authentic` and `combined` remain the served kinds for the October catalog. They are not aliases of the package relations. A file check such as `byte_conflict` is evidence for a relation, not a third vocabulary.
