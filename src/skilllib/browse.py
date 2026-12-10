@@ -93,8 +93,9 @@ def write_browse_site(
         _crumbs([], 0)
         + "<h1>Skill domains</h1>"
         + (
-            '<p><a href="packages/index.html">Package decisions</a> record the '
-            "file check for overlapping names. Search still offers the leading skill on each page below.</p>"
+            '<p><a href="packages/index.html">Package relations</a> are the overlap categories. '
+            "The Kind column is the served catalog, which search still uses. "
+            "A package relation does not rename that kind.</p>"
             if decisions else ""
         )
         + _table(
@@ -179,7 +180,7 @@ def _write_scenario(
         _crumbs([(domain_name, "../index.html"), (scenario["name"], None)], 2)
         + f"<h1>{html.escape(scenario['name'])}</h1>"
         + _table(
-            ["Skill", "Kind", "Package", "Repository"],
+            ["Skill", "Served kind", "Package relation", "Repository"],
             [
                 [
                     f'<a href="{html.escape(filename)}">{html.escape(name)}</a>',
@@ -224,7 +225,9 @@ def _write_skill(
     ]
     if card_href:
         lines.append(f'<p class="meta"><a href="{html.escape(card_href)}">Skill card</a></p>')
-    lines.append(f"<p class=\"meta\">{html.escape(skill.get('kind') or '')}</p>")
+    lines.append(
+        f"<p class=\"meta\">Served kind: {html.escape(skill.get('kind') or '')}</p>"
+    )
     lines.append(_package_block(decision))
     description = description.strip()
     if description:
@@ -265,14 +268,16 @@ def _package_block(decision: dict | None) -> str:
     file_relation = html.escape(str(decision.get("file_relation") or ""))
     rationale = html.escape(str(decision.get("rationale") or "").strip())
     lines = [
-        "<h2>Package decision</h2>",
-        f'<p class="meta">{relation} · {file_relation}</p>',
+        "<h2>Package relation</h2>",
+        f'<p class="meta">{relation}</p>',
+        f"<p class=\"meta\">File check: {file_relation}</p>",
     ]
     if rationale:
         lines.append(f"<p>{rationale}</p>")
     lines.append(
-        '<p class="meta">Search still offers the leading skill above. '
-        "This record does not replace that skill.</p>"
+        "<p class=\"meta\">The served kind above is what search offers. "
+        "The package relation is a separate decision and does not rename that kind. "
+        "The file check is the evidence for the relation, not another category.</p>"
     )
     return "".join(lines)
 
@@ -302,17 +307,23 @@ def _write_packages(destination: Path, decisions: dict[str, dict]) -> int:
     ]
     body = (
         _crumbs([], 1)
-        + "<h1>Package decisions</h1>"
-        + f"<p>{len(decisions)} overlapping names were checked against the cached package, not only the skill text. "
-        + f"{text_only} of them had no package files.</p>"
-        + "<p>Search still offers the leading skill in the domain shelf. "
-        + "These records are not that shelf.</p>"
-        + "<h2>Relation</h2>"
-        + _table(["Relation", "Clusters"], relation_rows)
+        + "<h1>Package relations</h1>"
+        + "<p>An overlapping name has one package relation: "
+        + "equivalent, complementary, incompatible, or unresolved. "
+        + "A name that occurs once stays a served kind of separate and is not in this list.</p>"
+        + "<p>The served kinds authentic and combined are the October catalog. "
+        + "Search still offers those kinds. Authentic is not the same decision as equivalent, "
+        + "and combined is not the same decision as complementary.</p>"
+        + "<p>The file check is evidence for the relation. "
+        + "A byte conflict is why a relation is incompatible. It is not a second overlap type.</p>"
+        + f"<p>{len(decisions)} overlapping names were checked. "
+        + f"{text_only} of them had no package files, so the relation came from the skill text.</p>"
+        + "<h2>Package relation</h2>"
+        + _table(["Package relation", "Clusters"], relation_rows)
         + "<h2>File check</h2>"
-        + _table(["File relation", "Clusters"], file_rows)
+        + _table(["File check", "Clusters"], file_rows)
     )
-    _write(destination / "packages" / "index.html", "Package decisions", body)
+    _write(destination / "packages" / "index.html", "Package relations", body)
     return 1
 
 
@@ -432,7 +443,7 @@ def write_card_pages(
             f'<a href="../families/{html.escape(place["domain_slug"])}.html">{html.escape(place["domain"])}</a> / '
             f'{html.escape(card.get("name") or "")}</p>',
             f'<h1>{html.escape(card.get("name") or "")}</h1>',
-            f'<p class="meta">{html.escape(card.get("kind") or "")}</p>',
+            f'<p class="meta">Served kind: {html.escape(card.get("kind") or "")}</p>',
             _package_block(decisions.get(card.get("name") or "")),
         ]
         description = (card.get("description") or "").strip()

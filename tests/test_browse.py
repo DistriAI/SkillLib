@@ -75,14 +75,17 @@ class BrowseTests(unittest.TestCase):
         self.assertIn("https://github.com/anthropics/skills", skill)
         self.assertIn("https://github.com/openai/skills", skill)
         self.assertIn('href="../../index.html"', skill)
-        self.assertIn("byte_conflict", skill)
-        self.assertIn("Search still offers the leading skill above.", skill)
-        self.assertNotIn("Package decision", separate)
+        self.assertIn("Served kind: combined", skill)
+        self.assertIn("Package relation", skill)
+        self.assertIn("File check: byte_conflict", skill)
+        self.assertIn("does not rename that kind", skill)
+        self.assertNotIn("Package relation", separate)
         self.assertIn("incompatible", scenario)
         self.assertIn("Write a short note.", separate)
         self.assertIn("This skill name occurs once, so it stays a separate skill.", separate)
         self.assertIn("byte_conflict", packages)
-        self.assertIn("Search still offers the leading skill", packages)
+        self.assertIn("Search still offers those kinds.", packages)
+        self.assertIn("not a second overlap type", packages)
 
 
 if __name__ == "__main__":

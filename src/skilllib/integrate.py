@@ -18,6 +18,7 @@ from pathlib import Path
 
 from skilllib.sorting.cards import CARDS_PATH, load_routing_cards
 from skilllib.sorting.finder import Finder, default_families_path, load_families
+from skilllib.sorting.retain_both import ORACLE_PATH, annotate_search, apply_retain_both, load_alternatives
 from skilllib.sorting.served import DECISIONS_PATH, cards_for_search
 from skilllib.sorting.promptpack import LOAD_CAP, PromptCalls, render_prompt
 from skilllib.visit import visit_repository
@@ -65,6 +66,7 @@ def tool_specs() -> list[dict]:
                 "Search the hierarchical skill library (domain, then scenario, then skill) "
                 "and return a few matching cards. Call this before deciding that no skill applies. "
                 "Each card includes id, name, description, scopes, family, and conflict_note. "
+                "A card with retain_both lists both script copies in alternatives. "
                 f"Load a matching card with {LOAD}."
             ),
             "parameters": {
@@ -98,6 +100,13 @@ def tool_specs() -> list[dict]:
                 "type": "object",
                 "properties": {
                     "skill_id": {"type": "string", "description": f"Card id from {FIND}."},
+                    "required_output": {
+                        "type": "string",
+                        "description": (
+                            "For a retained script collision, the frozen --help output or "
+                            "content hash of the copy this task requires. Omit it for every other skill."
+                        ),
+                    },
                 },
                 "required": ["skill_id"],
             },
@@ -233,7 +242,8 @@ def _find(arguments: dict, root: Path | None) -> dict:
         )
     except Exception as exc:
         return {"success": False, "error": f"Skill library search failed: {exc}"}
-    return {"success": True, "cards": found.get("cards") or [], "pairs": found.get("pairs") or []}
+    cards = annotate_search(found.get("cards") or [], _retain_index(Path(root)))
+    return {"success": True, "cards": cards, "pairs": found.get("pairs") or []}
 
 
 def _load(arguments: dict, root: Path | None) -> dict:
@@ -248,6 +258,9 @@ def _load(arguments: dict, root: Path | None) -> dict:
         return {"success": False, "error": f"Unknown skill id: {skill_id}"}
     except Exception as exc:
         return {"success": False, "error": f"Skill library load failed: {exc}"}
+    loaded = _retain(loaded, arguments, root)
+    if loaded.get("success") is False and loaded.get("error"):
+        return loaded
     text = str(loaded.get("text") or "")
     if text.strip():
         result = {"success": True, **loaded}
@@ -273,6 +286,23 @@ def _load(arguments: dict, root: Path | None) -> dict:
             f"Call {VISIT} once for each owner/name in gap, then call {LOAD} again."
         )
     return result
+
+
+def _retain(loaded: dict, arguments: dict, root: Path | None) -> dict:
+    """Select a retained script copy when this cluster's versions differ."""
+
+    if root is None:
+        return loaded
+    name = str(loaded.get("name") or "")
+    versions = _retain_index(root).get(name)
+    if not versions:
+        return loaded
+    return apply_retain_both(loaded, str(arguments.get("required_output") or ""), versions)
+
+
+def _retain_index(root: Path) -> dict[str, list[dict]]:
+    path = root.parent / ORACLE_PATH
+    return load_alternatives(path)
 
 
 def _visit(arguments: dict, root: Path | None) -> dict:
